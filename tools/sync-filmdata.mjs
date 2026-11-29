@@ -68,7 +68,7 @@ function signQuery(params, key) {
 
 // ---------- 通用工具 ----------
 function curlFetch(url, { proxy = '', headers = {}, retry = 0 } = {}) {
-  const args = ['-s', '--max-time', '30', '-A', UA];
+  const args = ['-s', '--connect-timeout', '8', '--max-time', '30', '-A', UA];
   if (retry) args.push('--retry', String(retry), '--retry-delay', '2');
   if (proxy) args.push('--proxy', proxy);
   for (const [k, v] of Object.entries(headers)) args.push('-H', `${k}: ${v}`);
@@ -76,29 +76,41 @@ function curlFetch(url, { proxy = '', headers = {}, retry = 0 } = {}) {
   return execFileSync('curl', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 
-/** 快速探测某个代理端口是否可用（3 秒超时） */
+/** 快速探测代理是否可用：只要代理返回 2xx/3xx/4xx 就认为存活，不再只认 204 */
 function probeProxy(proxy) {
   const NUL = process.platform === 'win32' ? 'NUL' : '/dev/null';
   try {
     const code = execFileSync('curl', [
-      '-s', '-o', NUL, '-w', '%{http_code}', '--max-time', '6',
+      '-s', '-o', NUL, '-w', '%{http_code}', '--connect-timeout', '4', '--max-time', '8',
       '--proxy', proxy, 'https://www.youtube.com/generate_204',
     ], { encoding: 'utf8' }).trim();
-    return code === '204';
+    return /^[234]\d\d$/.test(code);
   } catch { return false; }
 }
 
 let _proxyCache = null;
-/** 依次尝试配置的代理端口（先用探测筛掉没开的），最后尝试直连 */
+/** 探测 http 代理，以及 v2rayN 常见的 socks5 端口；全失败才尝试直连 */
 function proxyList() {
   if (_proxyCache) return _proxyCache;
-  const candidates = [...new Set([CONFIG.YT_PROXY, ...(CONFIG.YT_PROXY_CANDIDATES || [])].filter(Boolean))];
+  const socksPorts = new Set(['1080', '10808']);
+  const seen = new Set();
+  const candidates = [];
+  for (const p of [CONFIG.YT_PROXY, ...(CONFIG.YT_PROXY_CANDIDATES || [])]) {
+    if (!p || seen.has(p)) continue;
+    seen.add(p);
+    candidates.push(p);
+    const m = p.match(/^http:\/\/127\.0\.0\.1:(\d+)$/);
+    if (m && socksPorts.has(m[1])) {
+      const socks = 'socks5://127.0.0.1:' + m[1];
+      if (!seen.has(socks)) { seen.add(socks); candidates.push(socks); }
+    }
+  }
   const alive = candidates.filter(p => probeProxy(p));
   if (alive.length) {
     console.log(`可用代理：${alive.join(', ')}`);
     _proxyCache = alive;
   } else {
-    console.log('未探测到可用代理，尝试直连 YouTube');
+    console.log('未探测到可用代理；将尝试直连（国内通常需要先启动 Clash/v2rayN）');
     _proxyCache = [''];
   }
   return _proxyCache;
@@ -198,9 +210,19 @@ async function fetchViaApp() {
       appkey: APP_KEY, build: 7000000, mobi_app: 'android', platform: 'android',
       ts: Math.floor(Date.now() / 1000), pn, ps: 30, vmid: CONFIG.BILIBILI_MID,
     });
-    const res = await fetch('https://app.bilibili.com/x/v2/space/archive?' + q, { headers: { 'User-Agent': APP_UA } });
-    const j = await res.json();
-    if (j.code !== 0) throw new Error('App 接口异常: ' + (j.message || j.code));
+    let j;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        const res = await fetch('https://app.bilibili.com/x/v2/space/archive?' + q, { headers: { 'User-Agent': APP_UA } });
+        j = await res.json();
+        if (j.code !== 0) throw new Error('App 接口异常: ' + (j.message || j.code));
+        break;
+      } catch (e) {
+        if (attempt === 3) throw e;
+        console.log(`  App 接口第 ${attempt} 次请求失败：${e.message}，稍后重试`);
+        await new Promise(r => setTimeout(r, 1500 * attempt));
+      }
+    }
     const items = j.data.item || [];
     out.push(...items.map(v => ({ bvid: v.bvid, title: v.title, pic: v.cover, created: v.ctime })));
     if (items.length === 0 || out.length >= (j.data.count || 0)) break;
@@ -211,10 +233,18 @@ async function fetchViaApp() {
 
 let videos = [];
 let biliChannel = '';
+const HAS_BILI_COOKIE = Boolean(process.env.BILIBILI_COOKIE || CONFIG.BILIBILI_COOKIE);
 try {
-  videos = await fetchViaWeb();
-  biliChannel = '网页 API';
+  if (HAS_BILI_COOKIE) {
+    videos = await fetchViaWeb();
+    biliChannel = '网页 API';
+  } else {
+    console.log('  未配置 B 站 Cookie，直接使用 App 接口（避开网页 API 风控）');
+    videos = await fetchViaApp();
+    biliChannel = 'App 接口';
+  }
 } catch (e) {
+  if (!HAS_BILI_COOKIE) throw e;
   console.log(`  网页 API 不可用（${e.message}），切换到 App 接口...`);
   videos = await fetchViaApp();
   biliChannel = 'App 接口（兜底）';

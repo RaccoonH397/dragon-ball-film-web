@@ -1,0 +1,49 @@
+name: Sync film data
+
+on:
+  schedule:
+    # GitHub Actions 使用 UTC；12:00 UTC = 北京时间 20:00
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-filmdata
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Sync film data
+        env:
+          TZ: Asia/Shanghai
+          BILIBILI_COOKIE: ${{ secrets.BILIBILI_COOKIE }}
+        run: node tools/sync-filmdata.mjs
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add js/filmdata.js imgs/cover
+          if git diff --cached --quiet; then
+            echo "No data changes, nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore: auto sync film data"
+          git push

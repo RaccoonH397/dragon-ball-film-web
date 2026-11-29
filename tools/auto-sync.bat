@@ -14,8 +14,21 @@ if not defined GIT if exist "C:\Program Files (x86)\Git\cmd\git.exe" set "GIT=C:
 echo.>> "%LOG%"
 echo [%date% %time%] === start ===>> "%LOG%"
 
+set "ATTEMPT=1"
+:run_sync
+echo [%date% %time%] sync attempt %ATTEMPT% >> "%LOG%"
 node tools\sync-filmdata.mjs>> "%LOG%" 2>&1
-if errorlevel 1 goto fail
+set "RC=%errorlevel%"
+if "%RC%"=="0" goto sync_ok
+if %ATTEMPT% LSS 3 (
+  echo [%date% %time%] sync failed RC=%RC% - retry %ATTEMPT%/2 >> "%LOG%"
+  set /a ATTEMPT+=1
+  ping -n 21 127.0.0.1 >nul
+  goto run_sync
+)
+echo [%date% %time%] sync failed after 3 attempts RC=%RC% >> "%LOG%"
+goto fail
+:sync_ok
 
 if not defined GIT (
   echo [%date% %time%] git not found, sync only>> "%LOG%"
