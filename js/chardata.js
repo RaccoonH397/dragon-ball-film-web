@@ -487,5 +487,15 @@ const data = [{
 		appraise: '1',
 		situation: '1',
 		feelings: '1'
+	},
+	{
+		img: '../imgs/chars/upload/mx1pzqbu-7b811f0f.png',
+		film: '影片00',
+		charname: '天道',
+		chardetails: '1',
+		saga: '1',
+		appraise: '1',
+		situation: '1',
+		feelings: '1'
 	}
 ];
