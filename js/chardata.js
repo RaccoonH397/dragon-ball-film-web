@@ -477,15 +477,5 @@ const data = [{
 		appraise: '这就让这群猴子死无葬身之地！',
 		situation: '准备屠杀幸存者小队。',
 		feelings: '恼怒。'
-	},
-	{
-		img: 'test',
-		film: 'test',
-		charname: 'test',
-		chardetails: 'test',
-		saga: 'test',
-		appraise: 'test',
-		situation: 'test',
-		feelings: 'test'
 	}
 ];
