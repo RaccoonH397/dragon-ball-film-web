@@ -296,12 +296,8 @@ function resolveChannelId() {
   return '';
 }
 
-/** 抓频道 /videos 页的 ytInitialData，解析出 videoId + 标题 */
-function scrapeChannelVideos(channelId, proxy) {
-  const html = curlFetch(`https://www.youtube.com/channel/${channelId}/videos`, { proxy });
-  const m = html.match(/var ytInitialData = (\{.*?\});<\/script>/s) || html.match(/ytInitialData"\]\s*=\s*(\{.*?\});/s);
-  if (!m) throw new Error('页面里找不到 ytInitialData');
-  const data = JSON.parse(m[1]);
+/** 从 ytInitialData 里递归提取 { id, title }，兼容新旧页面结构（含播放列表项） */
+function extractVideos(data) {
   const found = [];
   (function walk(o) {
     if (!o || typeof o !== 'object') return;
@@ -313,9 +309,99 @@ function scrapeChannelVideos(channelId, proxy) {
       const t = JSON.stringify(o.lockupViewModel.metadata || {}).match(/"content":"([^"]{3,120})"/);
       if (t) found.push({ id: o.lockupViewModel.contentId, title: t[1] });
     }
+    if (o.playlistVideoRenderer && o.playlistVideoRenderer.videoId) {
+      const pv = o.playlistVideoRenderer;
+      const t = pv.title && pv.title.runs ? pv.title.runs.map(r => r.text).join('')
+        : (pv.title && pv.title.simpleText || '');
+      if (t) found.push({ id: pv.videoId, title: t });
+    }
     for (const k in o) walk(o[k]);
   })(data);
-  return [...new Map(found.map(x => [x.id, x])).values()];
+  return [...new Map(found.filter(v => v.id && v.id.length === 11).map(v => [v.id, v])).values()];
+}
+
+/** 解析页面里的 ytInitialData */
+function pageInitialData(html) {
+  const m = html.match(/var ytInitialData = (\{.*?\});<\/script>/s) || html.match(/ytInitialData"\]\s*=\s*(\{.*?\});/s);
+  if (!m) return null;
+  try { return JSON.parse(m[1]); } catch { return null; }
+}
+
+/** 提取 youtubei 内部 browse 接口所需的 apiKey / clientVersion */
+function innertubeContext(html) {
+  return {
+    key: (html.match(/INNERTUBE_API_KEY":"([^"]+)"/) || [])[1] || '',
+    ver: (html.match(/INNERTUBE_CLIENT_VERSION":"([^"]+)"/) || [])[1] || '',
+  };
+}
+
+/** POST youtubei/v1/browse：用于 continuation 翻页 */
+function browsePost(body, proxy, ctx) {
+  const endpoint = `https://www.youtube.com/youtubei/v1/browse?key=${ctx.key}&prettyPrint=false`;
+  const args = ['-s', '--connect-timeout', '8', '--max-time', '30', '-A', UA,
+    '-X', 'POST', '-H', 'Content-Type: application/json',
+    '-H', 'Origin: https://www.youtube.com', '-H', 'Referer: https://www.youtube.com/'];
+  if (proxy) args.push('--proxy', proxy);
+  args.push('--data-binary', JSON.stringify(body), endpoint);
+  return JSON.parse(execFileSync('curl', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+}
+
+/** 从某个 ytInitialData 对象里收集所有 continuation token */
+function collectTokens(data) {
+  const tokens = [];
+  (function walk(o) {
+    if (!o || typeof o !== 'object') return;
+    if (o.continuationCommand && o.continuationCommand.token) tokens.push(o.continuationCommand.token);
+    for (const k in o) walk(o[k]);
+  })(data);
+  return tokens;
+}
+
+/** 抓频道下所有播放列表的视频，含 continuation 翻页（补齐频道首页未展示的老视频） */
+function scrapePlaylistVideos(channelId, proxy, ctx) {
+  if (!ctx.key || !ctx.ver) return [];
+  const data = pageInitialData(curlFetch(`https://www.youtube.com/channel/${channelId}/playlists`, { proxy }));
+  if (!data) return [];
+  const plIds = [];
+  (function walk(o) {
+    if (!o || typeof o !== 'object') return;
+    if (o.playlistId && typeof o.playlistId === 'string' && !plIds.includes(o.playlistId)) plIds.push(o.playlistId);
+    for (const k in o) walk(o[k]);
+  })(data);
+
+  const all = [];
+  const processedTokens = new Set(); // 全局去重，避免重复请求同一页
+  for (const pl of plIds.slice(0, 20)) {
+    try {
+      const plData = pageInitialData(curlFetch(`https://www.youtube.com/playlist?list=${pl}`, { proxy }));
+      if (!plData) continue;
+      all.push(...extractVideos(plData));
+      // 每个播放列表用独立队列翻页，最多 10 页
+      const queue = collectTokens(plData).filter(t => !processedTokens.has(t));
+      let page = 0;
+      while (queue.length && page < 10) {
+        const tok = queue.shift();
+        if (processedTokens.has(tok)) continue;
+        processedTokens.add(tok);
+        const resp = browsePost({
+          context: { client: { clientName: 'WEB', clientVersion: ctx.ver, hl: 'en', gl: 'US' } },
+          continuation: tok,
+        }, proxy, ctx);
+        if (resp.error) break;
+        const before = all.length;
+        all.push(...extractVideos(resp));
+        for (const t of collectTokens(resp)) {
+          if (!processedTokens.has(t) && !queue.includes(t)) queue.push(t);
+        }
+        // 既没有新视频、也没有新 token，说明到尾了
+        if (all.length === before && !queue.length) break;
+        page++;
+      }
+    } catch (e) {
+      console.log(`  播放列表 ${pl} 抓取跳过：${e.message}`);
+    }
+  }
+  return [...new Map(all.map(v => [v.id, v])).values()];
 }
 
 const ytMap = new Map(); // filmname -> videoId
@@ -324,14 +410,28 @@ const channelId = resolveChannelId();
 if (channelId) {
   for (const proxy of proxyList()) {
     try {
-      console.log(`正在抓取 YouTube 频道视频${proxy ? '（经代理 ' + proxy + '）' : '（直连）'}...`);
-      const list = scrapeChannelVideos(channelId, proxy);
-      for (const v of list) {
+      console.log(`正在抓取 YouTube${proxy ? '（经代理 ' + proxy + '）' : '（直连）'}...`);
+      const channelHtml = curlFetch(`https://www.youtube.com/channel/${channelId}/videos`, { proxy });
+      const ctx = innertubeContext(channelHtml);
+      const channelData = pageInitialData(channelHtml);
+      if (!channelData) throw new Error('频道页找不到 ytInitialData');
+      const merged = new Map(extractVideos(channelData).map(v => [v.id, v]));
+      console.log(`  频道页解析到 ${merged.size} 个视频`);
+      // 再抓所有播放列表补齐（失败不影响频道页结果）
+      try {
+        const plVideos = scrapePlaylistVideos(channelId, proxy, ctx);
+        const before = merged.size;
+        plVideos.forEach(v => merged.set(v.id, v));
+        console.log(`  播放列表补充 ${merged.size - before} 个视频（合并后 ${merged.size} 个）`);
+      } catch (e) {
+        console.log(`  播放列表抓取跳过：${e.message}`);
+      }
+      for (const v of merged.values()) {
         const name = parseYtFilmName(v.title);
         if (!name || isSkippable(v.title) || ytMap.has(name)) continue;
         ytMap.set(name, v.id);
       }
-      console.log(`YouTube 解析到 ${list.length} 个视频，匹配 ${ytMap.size} 部作品`);
+      console.log(`YouTube 共解析 ${merged.size} 个视频，匹配 ${ytMap.size} 部作品`);
       ytOk = true;
       break;
     } catch (e) { console.log('  YouTube 抓取失败：' + e.message); }
