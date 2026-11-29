@@ -477,25 +477,5 @@ const data = [{
 		appraise: '这就让这群猴子死无葬身之地！',
 		situation: '准备屠杀幸存者小队。',
 		feelings: '恼怒。'
-	},
-	{
-		img: '../imgs/chars/upload/mx1o6jev-d2e8d5a6.webp',
-		film: 'test',
-		charname: 'test',
-		chardetails: '1',
-		saga: '1',
-		appraise: '1',
-		situation: '1',
-		feelings: '1'
-	},
-	{
-		img: '../imgs/chars/upload/mx1pzqbu-7b811f0f.png',
-		film: '影片00',
-		charname: '天道',
-		chardetails: '1',
-		saga: '1',
-		appraise: '1',
-		situation: '1',
-		feelings: '1'
 	}
 ];
