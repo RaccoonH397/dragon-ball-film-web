@@ -2,25 +2,25 @@ const filmdata = [{
 		filmname: '影片00',
 		cover: '../imgs/cover/00.jpg',
 		url: 'https://www.bilibili.com/video/BV1aL8LzpEGs',
-		yt: ''
+		yt: 'https://www.youtube.com/watch?v=4WQ_HD77Cqk'
 	},
 	{
 		filmname: '影片01',
 		cover: '../imgs/cover/01.jpg',
 		url: 'https://www.bilibili.com/video/BV1LxuEzDEEo',
-		yt: ''
+		yt: 'https://www.youtube.com/watch?v=hpPgtnLDR20'
 	},
 	{
 		filmname: '影片02',
 		cover: '../imgs/cover/02.jpg',
 		url: 'https://www.bilibili.com/video/BV1XfbpzGEZd',
-		yt: ''
+		yt: 'https://www.youtube.com/watch?v=v5ydBn4r1V8'
 	},
 	{
 		filmname: '影片03',
 		cover: '../imgs/cover/03.png',
 		url: 'https://www.bilibili.com/video/BV14NHJzTEHN',
-		yt: ''
+		yt: 'https://www.youtube.com/watch?v=k2o3HN7jMnw'
 	},
 	{
 		filmname: '影片04',
@@ -51,13 +51,13 @@ const extradata = [{
 		filmname: '番外01',
 		cover: '../imgs/cover/extra01.jpg',
 		url: 'https://www.bilibili.com/video/BV1gEyMBEEBB',
-		yt: ''
+		yt: 'https://www.youtube.com/watch?v=gQvcK9GVmXY'
 	},
 	{
 		filmname: '番外02',
 		cover: '../imgs/cover/extra02.png',
 		url: 'https://www.bilibili.com/video/BV1XpmgBNECb',
-		yt: ''
+		yt: 'https://www.youtube.com/watch?v=oa8_til4wgI'
 	},
 	{
 		filmname: '番外03',
