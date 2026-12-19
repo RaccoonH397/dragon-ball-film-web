@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>角色数据编辑器 · Dragon Ball Film</title>
+<style>
+  :root{
+    --bg:#12141a; --bg2:#191c24; --bg3:#222632; --line:#313746;
+    --text:#e8eaf0; --dim:#9aa3b5; --accent:#ff7a18; --accent2:#ffb03a;
+    --ok:#3ecf8e; --err:#ff5c6c; --shadow:0 8px 30px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Microsoft YaHei",-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);font-size:14px}
+  header{display:flex;align-items:center;gap:14px;padding:14px 22px;background:linear-gradient(90deg,#1a1d26,#242a38);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10;box-shadow:var(--shadow)}
+  header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.5px}
+  header h1 span{color:var(--accent)}
+  .badge{font-size:12px;color:var(--dim);background:var(--bg3);border:1px solid var(--line);padding:3px 9px;border-radius:20px}
+  .spacer{flex:1}
+  button{font-family:inherit;font-size:13px;border:1px solid var(--line);background:var(--bg3);color:var(--text);padding:8px 14px;border-radius:7px;cursor:pointer;transition:.15s}
+  button:hover{border-color:var(--accent);color:var(--accent2)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#1a1004;font-weight:700}
+  button.primary:hover{background:var(--accent2);border-color:var(--accent2);color:#1a1004}
+  button.ghost{background:transparent}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  #status{font-size:12px;color:var(--dim);min-width:10px}
+  #status.ok{color:var(--ok)} #status.err{color:var(--err)}
+  .wrap{display:grid;grid-template-columns:320px 1fr;height:calc(100vh - 61px)}
+  .sidebar{background:var(--bg2);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .tools{padding:12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+  .tools input,.tools select{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);padding:8px 10px;border-radius:6px;font-family:inherit;font-size:13px;outline:none}
+  .tools input:focus,.tools select:focus{border-color:var(--accent)}
+  .list{overflow:auto;flex:1;padding:6px}
+  .item{display:flex;align-items:center;gap:10px;padding:7px 9px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+  .item:hover{background:var(--bg3)}
+  .item.active{background:var(--bg3);border-color:var(--accent)}
+  .item img{width:38px;height:38px;object-fit:cover;border-radius:6px;background:#000;flex:none}
+  .item .meta{min-width:0}
+  .item .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .sub{font-size:11px;color:var(--dim);margin-top:2px}
+  .editor{overflow:auto;padding:22px 26px}
+  .editor-inner{max-width:820px;margin:0 auto}
+  .card{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:20px;margin-bottom:16px}
+  .card h2{font-size:15px;margin:0 0 16px;color:var(--accent2)}
+  .row{display:grid;grid-template-columns:120px 1fr;gap:12px;align-items:start;margin-bottom:13px}
+  .row label{color:var(--dim);padding-top:8px;font-size:13px}
+  .row input,.row textarea,.row select{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);padding:9px 11px;border-radius:6px;font-family:inherit;font-size:13px;outline:none;resize:vertical}
+  .row input:focus,.row textarea:focus,.row select:focus{border-color:var(--accent)}
+  .preview{width:96px;height:96px;object-fit:contain;background:#000;border:1px solid var(--line);border-radius:8px}
+  .imgline{display:flex;gap:12px;align-items:flex-start}
+  .imgline .fields{flex:1;display:flex;flex-direction:column;gap:8px}
+  .imgfield{display:flex;gap:8px;align-items:center}
+  .imgfield input{flex:1;min-width:0}
+  .actions{display:flex;gap:8px;flex-wrap:wrap}
+  .dirty-dot{display:inline-block;width:8px;height:8px;background:var(--accent);border-radius:50%;margin-left:6px}
+  .empty{color:var(--dim);text-align:center;padding:60px 20px}
+  .foot{color:var(--dim);font-size:12px;line-height:1.7}
+  code{background:var(--bg);padding:2px 6px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🐉 角色数据<span>编辑器</span></h1>
+  <span class="badge" id="count">加载中…</span>
+  <span class="spacer"></span>
+  <span id="status"></span>
+  <button id="btnCommit" title="保存后提交到 GitHub">⬆ 提交 GitHub</button>
+  <button id="btnSave" class="primary">💾 保存</button>
+</header>
+
+<div class="wrap">
+  <aside class="sidebar">
+    <div class="tools">
+      <input id="search" placeholder="🔍 搜索角色名 / 描述…">
+      <select id="filmFilter"><option value="">全部影片</option></select>
+      <div class="actions">
+        <button id="btnAdd" class="ghost">＋ 新增</button>
+        <button id="btnDup" class="ghost">⧉ 复制</button>
+        <button id="btnDel" class="ghost">🗑 删除</button>
+      </div>
+    </div>
+    <div class="list" id="list"></div>
+  </aside>
+
+  <main class="editor">
+    <div class="editor-inner" id="editor"></div>
+  </main>
+</div>
+
+<script>
+// 必须用本地服务器打开（http://127.0.0.1:8765），直接双击 html（file://）读不到数据。
+// 这里做引导：探测服务是否已启动，能连就自动跳转；连不上就给出明确提示。
+async function boot() {
+  if (location.protocol !== 'file:') { await load(); return; }
+  document.querySelector('.wrap').style.display = 'none';
+  document.querySelector('header').style.display = 'none';
+  const box = document.createElement('div');
+  box.style.cssText = 'max-width:560px;margin:12vh auto;padding:28px;background:var(--bg2);border:1px solid var(--line);border-radius:14px;line-height:1.9';
+  box.innerHTML = `
+    <h2 style="color:var(--accent2);margin:0 0 12px">需要通过启动脚本打开</h2>
+    <p style="color:var(--dim)">你是直接双击 HTML 文件打开的，浏览器禁止这种方式读取本地数据，所以取不到角色数据。</p>
+    <p>正确做法：回到项目目录，<b style="color:var(--accent2)">双击 <code>tools\\edit-chardata.bat</code></b>，它会自动启动服务并打开浏览器。</p>
+    <p id="bootMsg" style="color:var(--dim);font-size:12px">正在检测服务是否已启动…</p>
+    <button id="bootRetry" style="margin-top:8px">重新检测 / 已启动则进入面板</button>`;
+  document.body.appendChild(box);
+  document.getElementById('bootRetry').onclick = tryEnter;
+  async function tryEnter() {
+    const msg = document.getElementById('bootMsg');
+    msg.textContent = '正在检测本地服务…';
+    try {
+      const r = await fetch('http://127.0.0.1:8765/api/status');
+      if (r.ok) { msg.textContent = '已连接，正在进入面板…'; location.href = 'http://127.0.0.1:8765/'; return; }
+      msg.textContent = '服务未启动，请先双击 edit-chardata.bat';
+    } catch {
+      msg.textContent = '服务未启动，请先双击 edit-chardata.bat（或浏览器拦截了本地请求，请手动访问 http://127.0.0.1:8765）';
+    }
+  }
+  await tryEnter();
+}
+
+const $ = s => document.querySelector(s);
+let all = [];          // 当前编辑的数据
+let original = '';     // 原始 JSON，用于判断是否有未保存改动
+let idx = -1;          // 当前选中的索引（对应 all 数组）
+let dirty = false;
+
+const statusEl = $('#status');
+function setStatus(msg, kind) {
+  statusEl.textContent = msg;
+  statusEl.className = kind || '';
+}
+function markDirty() {
+  dirty = true;
+  setStatus('未保存' , '');
+  $('#btnSave').innerHTML = '💾 保存 <span class="dirty-dot"></span>';
+}
+function markClean(msg) {
+  dirty = false;
+  setStatus(msg || '已保存', 'ok');
+  $('#btnSave').textContent = '💾 保存';
+}
+const escHtml = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const imgUrl = p => '/api/img?p=' + encodeURIComponent(p || '');
+
+function readFileAsDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error('读取图片失败'));
+    r.readAsDataURL(file);
+  });
+}
+
+// 上传图片：写入项目 imgs/chars/upload/，返回路径填进 img 字段
+async function uploadImage(file, inputEl) {
+  if (!file) return;
+  if (file.size > 8 * 1024 * 1024) { alert('图片不能超过 8MB，请压缩后再上传'); return; }
+  setStatus('上传图片中…', '');
+  try {
+    const dataUrl = await readFileAsDataURL(file);
+    const j = await api('/api/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: dataUrl }),
+    });
+    if (inputEl) inputEl.value = j.path;
+    if (idx >= 0 && all[idx]) { all[idx].img = j.path; markDirty(); }
+    const p = $('#editor .preview');
+    if (p) { p.src = imgUrl(j.path) + '&t=' + Date.now(); p.style.opacity = ''; }
+    renderList();
+    setStatus(`图片已上传（${j.bytes} 字节），记得点保存`, 'ok');
+  } catch (e) {
+    setStatus('上传失败：' + e.message, 'err');
+    alert('上传失败：' + e.message);
+  }
+}
+
+async function api(url, opts) {
+  let r;
+  try {
+    r = await fetch(url, opts);
+  } catch (e) {
+    // 服务进程已退出（关掉了黑窗口 / Ctrl+C / 端口被占），fetch 会抛 "Failed to fetch"
+    throw new Error('本地服务已停止，请重新双击 edit-chardata.bat 启动；⚠️ 不要刷新本页面，否则当前编辑会丢失，启动后直接再点保存即可');
+  }
+  let j;
+  try { j = await r.json(); }
+  catch { throw new Error('服务返回了无法解析的响应（HTTP ' + r.status + '），请重启服务后重试'); }
+  if (!j.ok) throw new Error(j.error || '请求失败');
+  return j;
+}
+
+async function load() {
+  try {
+    const j = await api('/api/data');
+    all = j.data;
+    original = JSON.stringify(all);
+    $('#count').textContent = `共 ${all.length} 个角色`;
+    buildFilmFilter();
+    renderList();
+    if (all.length) select(0);
+    const st = await api('/api/status');
+    setStatus(`分支 ${st.branch || '?'}`, 'ok');
+  } catch (e) { setStatus('加载失败：' + e.message, 'err'); }
+}
+
+function buildFilmFilter() {
+  const films = [...new Set(all.map(x => x.film))];
+  const sel = $('#filmFilter');
+  sel.innerHTML = '<option value="">全部影片</option>' + films.map(f => `<option value="${escHtml(f)}">${escHtml(f)}</option>`).join('');
+}
+
+function visibleIndexes() {
+  const q = $('#search').value.trim().toLowerCase();
+  const film = $('#filmFilter').value;
+  const out = [];
+  all.forEach((x, i) => {
+    if (film && x.film !== film) return;
+    if (q && !(x.charname + ' ' + x.chardetails + ' ' + x.saga).toLowerCase().includes(q)) return;
+    out.push(i);
+  });
+  return out;
+}
+
+function renderList() {
+  const vis = visibleIndexes();
+  $('#list').innerHTML = vis.length ? vis.map(i => {
+    const x = all[i];
+    return `<div class="item ${i === idx ? 'active' : ''}" data-i="${i}">
+      <img src="${imgUrl(x.img)}" onerror="this.style.visibility='hidden'">
+      <div class="meta"><div class="nm">${escHtml(x.charname) || '(未命名)'}</div>
+      <div class="sub">${escHtml(x.film)} · #${i + 1}</div></div>
+    </div>`;
+  }).join('') : '<div class="empty">没有匹配的角色</div>';
+  document.querySelectorAll('.item').forEach(el => el.onclick = () => select(Number(el.dataset.i)));
+}
+
+const FIELDS = [
+  ['charname',   '角色名',   'input'],
+  ['film',       '所属影片', 'input'],
+  ['img',        '图片路径', 'input'],
+  ['saga',       '篇章',     'input'],
+  ['situation',  '状态',     'input'],
+  ['feelings',   '情绪',     'input'],
+  ['appraise',   '评价',     'textarea'],
+  ['chardetails','角色描述', 'textarea'],
+];
+
+function select(i) {
+  collect(); // 先保存当前编辑框里的内容
+  idx = i;
+  renderList();
+  renderEditor();
+}
+
+function renderEditor() {
+  const box = $('#editor');
+  if (idx < 0 || !all[idx]) { box.innerHTML = '<div class="empty">请从左侧选择一个角色，或点击「新增」</div>'; return; }
+  const x = all[idx];
+  const fieldsHtml = FIELDS.map(([key, label, type]) => {
+    if (type === 'textarea') {
+      return `<div class="row"><label>${label}</label><textarea data-k="${key}" rows="${key === 'chardetails' ? 4 : 2}">${escHtml(x[key])}</textarea></div>`;
+    }
+    if (key === 'img') {
+      return `<div class="row"><label>${label}</label><div class="imgfield"><input data-k="img" value="${escHtml(x[key])}"><button type="button" id="btnUploadImg" title="从本机选图片上传到项目">📷 上传</button><input type="file" id="fileImg" accept="image/*" hidden></div></div>`;
+    }
+    return `<div class="row"><label>${label}</label><input data-k="${key}" value="${escHtml(x[key])}"></div>`;
+  }).join('');
+  box.innerHTML = `
+    <div class="card">
+      <h2>编辑角色 #${idx + 1}</h2>
+      <div class="imgline">
+        <img class="preview" src="${imgUrl(x.img)}" onerror="this.style.opacity='.2'">
+        <div class="fields">${fieldsHtml}</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>位置</h2>
+      <div class="actions">
+        <button id="btnUp">↑ 上移</button>
+        <button id="btnDown">↓ 下移</button>
+        <button id="btnMoveTop">⇈ 移到最前</button>
+      </div>
+      <p class="foot">点图片字段旁的「📷 上传」或直接把图片拖到预览框，图片会自动上传到项目 <code>imgs/chars/upload/</code> 并填好路径，不用再手填。也可以手动改路径（相对于 <code>page/</code> 目录）。改完记得点右上角「保存」。</p>
+    </div>`;
+  const fileImg = box.querySelector('#fileImg');
+  if (fileImg) {
+    box.querySelector('#btnUploadImg').onclick = () => fileImg.click();
+    fileImg.onchange = () => {
+      const f = fileImg.files && fileImg.files[0];
+      if (f) uploadImage(f, box.querySelector('input[data-k="img"]'));
+      fileImg.value = '';
+    };
+    const preview = box.querySelector('.preview');
+    if (preview) {
+      preview.style.cursor = 'pointer';
+      preview.title = '点击或拖入图片即可上传';
+      preview.onclick = () => fileImg.click();
+      preview.ondragover = e => { e.preventDefault(); preview.style.borderColor = 'var(--accent)'; };
+      preview.ondragleave = () => { preview.style.borderColor = 'var(--line)'; };
+      preview.ondrop = e => {
+        e.preventDefault(); preview.style.borderColor = 'var(--line)';
+        const f = e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) uploadImage(f, box.querySelector('input[data-k="img"]'));
+      };
+    }
+  }
+  box.querySelectorAll('[data-k]').forEach(el => el.oninput = () => {
+    all[idx][el.dataset.k] = el.value;
+    markDirty();
+    // 同步列表缩略图 / 名称
+    if (el.dataset.k === 'img' || el.dataset.k === 'charname') renderList();
+    if (el.dataset.k === 'img') {
+      const p = box.querySelector('.preview');
+      if (p) { p.src = imgUrl(el.value); p.style.opacity = ''; }
+    }
+  });
+  $('#btnUp').onclick = () => move(idx, -1);
+  $('#btnDown').onclick = () => move(idx, 1);
+  $('#btnMoveTop').onclick = () => move(idx, -idx);
+}
+
+function collect() {
+  // 把编辑框内容同步回 all（切换选中项前调用）
+  if (idx < 0 || !all[idx]) return;
+  document.querySelectorAll('#editor [data-k]').forEach(el => {
+    all[idx][el.dataset.k] = el.value;
+  });
+}
+
+function move(from, delta) {
+  collect();
+  const to = Math.max(0, Math.min(all.length - 1, from + delta));
+  if (to === from) return;
+  const [x] = all.splice(from, 1);
+  all.splice(to, 0, x);
+  idx = to;
+  markDirty();
+  renderList();
+  renderEditor();
+}
+
+$('#search').oninput = renderList;
+$('#filmFilter').onchange = renderList;
+
+$('#btnAdd').onclick = () => {
+  collect();
+  const film = $('#filmFilter').value || '影片00';
+  all.push({ img:'', film, charname:'新角色', chardetails:'', saga:'', appraise:'', situation:'', feelings:'' });
+  idx = all.length - 1;
+  $('#search').value = ''; $('#filmFilter').value = '';
+  buildFilmFilter();
+  markDirty();
+  renderList();
+  renderEditor();
+  $('#editor input[data-k="charname"]')?.focus();
+};
+
+$('#btnDup').onclick = () => {
+  if (idx < 0) return;
+  collect();
+  all.splice(idx + 1, 0, { ...all[idx] });
+  idx = idx + 1;
+  markDirty();
+  renderList();
+  renderEditor();
+};
+
+$('#btnDel').onclick = () => {
+  if (idx < 0) return;
+  if (!confirm(`确定删除「${all[idx].charname}」吗？保存后生效。`)) return;
+  collect();
+  all.splice(idx, 1);
+  idx = Math.min(idx, all.length - 1);
+  markDirty();
+  $('#count').textContent = `共 ${all.length} 个角色`;
+  renderList();
+  renderEditor();
+};
+
+$('#btnSave').onclick = async () => {
+  collect();
+  try {
+    const j = await api('/api/data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: all }),
+    });
+    original = JSON.stringify(all);
+    markClean(`已保存 ${j.count} 条（已自动备份）`);
+    buildFilmFilter();
+    renderList();
+  } catch (e) { setStatus('保存失败：' + e.message, 'err'); }
+};
+
+$('#btnCommit').onclick = async () => {
+  if (dirty) {
+    if (!confirm('当前有未保存的改动，将先保存再提交。继续？')) return;
+    $('#btnSave').click();
+    await new Promise(r => setTimeout(r, 400));
+  }
+  const message = prompt('提交说明：', 'chore: 更新角色数据');
+  if (message === null) return;
+  setStatus('提交中…', '');
+  $('#btnCommit').disabled = true;
+  try {
+    const j = await api('/api/commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+    });
+    setStatus(j.pushed ? '已提交并推送' : '已提交本地（推送见下）', 'ok');
+    alert(j.steps.join('\n'));
+  } catch (e) {
+    setStatus('提交失败：' + e.message, 'err');
+    alert('提交失败：' + e.message);
+  } finally { $('#btnCommit').disabled = false; }
+};
+
+// 离开页面前提醒未保存改动
+window.addEventListener('beforeunload', e => {
+  collect();
+  if (JSON.stringify(all) !== original) { e.preventDefault(); e.returnValue = ''; }
+});
+
+boot();
+</script>
+</body>
+</html>

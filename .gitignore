@@ -1,8 +1,9 @@
 # 依赖
 node_modules/
 
-# 同步脚本产生的备份与日志
+# 同步脚本 / 编辑器产生的备份与日志
 js/filmdata.js.bak
+js/chardata.js.bak
 tools/*.bak
 tools/sync.log
 
@@ -10,6 +11,9 @@ tools/sync.log
 .env
 .cookie
 tools/.cookie
+
+# 在线编辑器密钥（含 OAuth Client Secret，绝不提交）
+editor-online/config.json
 
 # 系统垃圾
 .DS_Store
